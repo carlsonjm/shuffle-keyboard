@@ -220,7 +220,11 @@ Before each motion with a destination, and on a press of the Hide key, the keys
 tell Kadunce where they will rest and when (`keyboardHeading` on
 `co.goodinput.Kadunce`). Kadunce moves the window in use with them, and
 resizes it once, at rest, not every frame.
-Without Kadunce, nothing answers and nothing changes. A request for the keys
+Without Kadunce, nothing answers and nothing changes. When Kadunce sends the
+keys away (`keysSentAway` on `co.goodinput.Kadunce`), because the window typed
+into was put away or closed and the next one's field did not ask for them, they
+go as the Hide key sends them and the compositor hides them once they are out,
+so the dock returns after them. A request for the keys
 made on the person's behalf, from the tray entry or the precision surface, goes
 through Kadunce when it is running, so Kadunce knows it was asked; otherwise it
 goes to the compositor directly.
@@ -239,7 +243,9 @@ the Keyboard asks the Bottom Surface for the region, and the surface decides
 what giving it up means. The region goes back once the keys have gone. When the
 compositor hides the keys, the region waits as long as the keys do before it
 goes back (150 ms, or up to 1.65 s after the Tette Dot), so a field handing over
-to the next one never brings the dock back in between. A
+to the next one never brings the dock back in between. Keys the compositor hid
+that are still sliding out keep the region until they are out of sight, and it
+goes back 150 ms after that, never more than 1.5 s later. A
 surface that refuses, or is slow to answer, still holds the region, and the
 Keyboard leaves every panel alone. Only where no Bottom Surface is on the bus at
 all do Plasma's bottom panels autohide while the keys are up and return to their

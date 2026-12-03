@@ -46,6 +46,12 @@ constexpr int kLeavingTimeoutMs = 1000;
 // limit only decides when an unanswered ask is given up on.
 constexpr int kAnswerTimeoutMs = 5000;
 constexpr int kSupportedMajor = 1;
+// The longest the region waits for keys that are leaving: their wait before
+// setting off and their slide at Plasma's slowest ordinary speed, with room.
+constexpr int kLeaveLimitMs = 1500;
+// The keys wait this long before leaving the screen (main.qml), and the
+// region waits as long once they have gone.
+constexpr int kHandoverMs = 150;
 
 QDBusMessage surfaceCall(const QString &method)
 {
@@ -101,9 +107,27 @@ BottomSurfaceCoordinator::BottomSurfaceCoordinator(QObject *parent)
 {
     m_releaseGrace.setSingleShot(true);
     connect(&m_releaseGrace, &QTimer::timeout, this, [this] {
-        if (!m_keyboardVisible)
-            restoreBottomPanels();
+        if (m_keyboardVisible) {
+            return;
+        }
+        // Keys the compositor has hidden can still be on screen, sliding
+        // out: the dock comes back once they have gone, not under them. They
+        // are waited for once, and not for longer than any leave takes.
+        if (m_keysLeaving && !m_waitingForKeysToLeave) {
+            m_waitingForKeysToLeave = true;
+            m_releaseGrace.start(kLeaveLimitMs);
+            return;
+        }
+        m_waitingForKeysToLeave = false;
+        restoreBottomPanels();
     });
+    // Kadunce, when it is running, says when it sends the keys away.
+    QDBusConnection::sessionBus().connect(kadunceService(),
+                                          QStringLiteral("/Kadunce"),
+                                          QStringLiteral("co.goodinput.Kadunce"),
+                                          QStringLiteral("keysSentAway"),
+                                          this,
+                                          SLOT(onKeysSentAway()));
     QDBusConnection::sessionBus().connect(QStringLiteral("org.kde.KWin"),
                                           QStringLiteral("/VirtualKeyboard"),
                                           QStringLiteral("org.kde.kwin.VirtualKeyboard"),
@@ -325,6 +349,30 @@ void BottomSurfaceCoordinator::setRequestedVisible(bool visible)
     Q_EMIT requestedVisibleChanged();
 }
 
+bool BottomSurfaceCoordinator::keysLeaving() const
+{
+    return m_keysLeaving;
+}
+
+void BottomSurfaceCoordinator::setKeysLeaving(bool leaving)
+{
+    if (m_keysLeaving == leaving) {
+        return;
+    }
+    m_keysLeaving = leaving;
+    Q_EMIT keysLeavingChanged();
+    // The keys the region waited for have gone: it goes back after the same
+    // pause as it does behind keys the Hide key put away.
+    if (!leaving && m_waitingForKeysToLeave && m_releaseGrace.isActive()) {
+        m_releaseGrace.start(kHandoverMs);
+    }
+}
+
+void BottomSurfaceCoordinator::onKeysSentAway()
+{
+    Q_EMIT sentAwayRequested();
+}
+
 void BottomSurfaceCoordinator::raiseKeyboard()
 {
     QDBusInterface keyboard(QStringLiteral("org.kde.KWin"),
@@ -377,6 +425,7 @@ void BottomSurfaceCoordinator::setKeyboardVisible(bool visible)
     // field an application focused on its own, so the dock that stepped aside
     // for the promise fell out and came back with no keys ever shown. The
     // arrival motion is what hides the moment between keys and dock.
+    m_waitingForKeysToLeave = false;
     if (visible) {
         m_releaseGrace.stop();
         m_handoverHoldMs = 0;
@@ -393,8 +442,7 @@ void BottomSurfaceCoordinator::setKeyboardVisible(bool visible)
     // The keys wait this long before leaving the screen (main.qml), so the
     // region waits as long: a field handing over shows the keys again first,
     // and the dock never comes back in between.
-    constexpr int HandoverMs = 150;
-    m_releaseGrace.start(qMax(HandoverMs, m_handoverHoldMs));
+    m_releaseGrace.start(qMax(kHandoverMs, m_handoverHoldMs));
     m_handoverHoldMs = 0;
 }
 

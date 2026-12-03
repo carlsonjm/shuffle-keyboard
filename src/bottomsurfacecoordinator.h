@@ -27,6 +27,7 @@ class BottomSurfaceCoordinator : public QObject
     QML_SINGLETON
     Q_PROPERTY(bool keyboardVisible READ keyboardVisible NOTIFY keyboardVisibleChanged)
     Q_PROPERTY(bool requestedVisible READ requestedVisible WRITE setRequestedVisible NOTIFY requestedVisibleChanged)
+    Q_PROPERTY(bool keysLeaving READ keysLeaving WRITE setKeysLeaving NOTIFY keysLeavingChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
 
     // What the Bottom Surface is doing, read as the keys arrive. All of it
@@ -51,6 +52,11 @@ public:
     int dockWidth() const;
     bool requestedVisible() const;
     void setRequestedVisible(bool visible);
+
+    /// Whether the keys are on their way out, waiting to set off or sliding:
+    /// the region is kept until they have gone.
+    bool keysLeaving() const;
+    void setKeysLeaving(bool leaving);
     QString error() const;
 
     /**
@@ -88,6 +94,7 @@ public:
 Q_SIGNALS:
     void keyboardVisibleChanged();
     void requestedVisibleChanged();
+    void keysLeavingChanged();
     void errorChanged();
     void extentChanged();
     void reservationRefreshRequested();
@@ -99,6 +106,10 @@ Q_SIGNALS:
     /// The keys' tray entry was tapped while they were up: they go, as Hide
     /// puts them.
     void putAwayRequested();
+    /// Kadunce sent the keys away, as when the window typed into is put away
+    /// or closed and the next one did not ask for them: they go, as Hide puts
+    /// them, and the compositor hides them once they have.
+    void sentAwayRequested();
     /// Every report of whether the compositor shows the keys, changed or not.
     /// Two reports can arrive for keys shown and hidden again at once, and
     /// the value read for both is the one at the time of reading.
@@ -131,6 +142,7 @@ private:
 private Q_SLOTS:
     void syncKeyboardVisibility();
     void onExtentChanged(const QString &outputName);
+    void onKeysSentAway();
 
 private:
     KeysTrayEntry *m_trayEntry = nullptr;
@@ -140,6 +152,9 @@ private:
     QTimer m_releaseGrace;
     int m_handoverHoldMs = 0;
     bool m_requestedVisible = false;
+    bool m_keysLeaving = false;
+    /// True while the region, due back, waits for keys still leaving.
+    bool m_waitingForKeysToLeave = false;
 
     /// True from asking the surface for the region until it is given back, so
     /// the hand-back is sent even for an ask that has not been answered yet.
