@@ -287,7 +287,10 @@ InputPanelWindow {
             } else if (root.closing) {
                 root.closing = false;
                 root.arriving = false;
-                Qt.inputMethod.hide();
+                // Put away just as their field let go, they have no input
+                // method left to hide: the window goes itself.
+                if (Qt.inputMethod.visible) Qt.inputMethod.hide();
+                else root.visible = false;
             } else if (root.carry === 0) {
                 root.arriving = false;
             }
@@ -465,6 +468,13 @@ InputPanelWindow {
         value: Qt.inputMethod.visible || root.leaving || root.precisionActive
         restoreMode: Binding.RestoreNone
     }
+    Binding {
+        target: BottomSurfaceCoordinator
+        property: "keysLeaving"
+        // From the moment they wait to set off until they are out of sight.
+        value: root.visible && (root.leaving || handover.running)
+        restoreMode: Binding.RestoreNone
+    }
 
     Connections {
         target: BottomSurfaceCoordinator
@@ -476,6 +486,19 @@ InputPanelWindow {
         }
         // The keys' tray entry tapped while they are up.
         function onPutAwayRequested() {
+            root.putAway();
+        }
+        // Kadunce sent the keys away: the window typed into was put away
+        // or closed, and the next one's field did not ask for them. They go
+        // as Hide sends them, once, and the compositor hides them after.
+        function onSentAwayRequested() {
+            thing.trace("sent away by Kadunce, carry " + Math.round(root.carry) + ", closing " + root.closing);
+            if (!root.visible || (root.closing && carryMotion.running)) {
+                return;
+            }
+            handover.stop();
+            root.leaving = false;
+            root.pendingSpeed = 0;
             root.putAway();
         }
     }
